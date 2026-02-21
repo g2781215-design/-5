@@ -1,0 +1,234 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace DesignPatternsModule05
+{
+    public sealed class ConfigurationManager
+    {
+        private static readonly Lazy<ConfigurationManager> instance =
+            new Lazy<ConfigurationManager>(() => new ConfigurationManager());
+
+        private Dictionary<string, string> settings;
+
+        private ConfigurationManager()
+        {
+            settings = new Dictionary<string, string>();
+        }
+
+        public static ConfigurationManager GetInstance()
+        {
+            return instance.Value;
+        }
+
+        public void Set(string key, string value)
+        {
+            settings[key] = value;
+        }
+
+        public string Get(string key)
+        {
+            if (!settings.ContainsKey(key))
+                throw new Exception("Setting not found: " + key);
+
+            return settings[key];
+        }
+
+        public void LoadFromFile(string path)
+        {
+            if (!File.Exists(path))
+                throw new Exception("Config file not found");
+
+            settings.Clear();
+
+            foreach (var line in File.ReadAllLines(path))
+            {
+                var parts = line.Split('=');
+                if (parts.Length == 2)
+                    settings[parts[0]] = parts[1];
+            }
+        }
+
+        public void SaveToFile(string path)
+        {
+            var lines = new List<string>();
+            foreach (var pair in settings)
+                lines.Add(pair.Key + "=" + pair.Value);
+
+            File.WriteAllLines(path, lines);
+        }
+
+        public void LoadFromDatabase()
+        {
+            settings["db_host"] = "localhost";
+            settings["db_user"] = "admin";
+            settings["theme"] = "dark";
+        }
+    }
+
+    public class Report
+    {
+        public string Header { get; set; }
+        public string Content { get; set; }
+        public string Footer { get; set; }
+
+        public override string ToString()
+        {
+            return Header + "\n" + Content + "\n" + Footer;
+        }
+    }
+
+    public interface IReportBuilder
+    {
+        void SetHeader(string header);
+        void SetContent(string content);
+        void SetFooter(string footer);
+        Report GetReport();
+    }
+
+    public class TextReportBuilder : IReportBuilder
+    {
+        private Report report = new Report();
+
+        public void SetHeader(string header) => report.Header = header;
+        public void SetContent(string content) => report.Content = content;
+        public void SetFooter(string footer) => report.Footer = footer;
+
+        public Report GetReport() => report;
+    }
+
+    public class HtmlReportBuilder : IReportBuilder
+    {
+        private Report report = new Report();
+
+        public void SetHeader(string header) => report.Header = $"<h1>{header}</h1>";
+        public void SetContent(string content) => report.Content = $"<p>{content}</p>";
+        public void SetFooter(string footer) => report.Footer = $"<footer>{footer}</footer>";
+
+        public Report GetReport() => report;
+    }
+
+    public class ReportDirector
+    {
+        public void ConstructReport(IReportBuilder builder)
+        {
+            builder.SetHeader("Monthly Report");
+            builder.SetContent("Sales increased by 25%");
+            builder.SetFooter("Confidential");
+        }
+    }
+
+    public class Product : ICloneable
+    {
+        public string Name { get; set; }
+        public double Price { get; set; }
+        public int Quantity { get; set; }
+
+        public object Clone()
+        {
+            return new Product
+            {
+                Name = Name,
+                Price = Price,
+                Quantity = Quantity
+            };
+        }
+    }
+
+    public class Discount : ICloneable
+    {
+        public string Description { get; set; }
+        public double Amount { get; set; }
+
+        public object Clone()
+        {
+            return new Discount
+            {
+                Description = Description,
+                Amount = Amount
+            };
+        }
+    }
+
+    public class Order : ICloneable
+    {
+        public List<Product> Products { get; set; } = new List<Product>();
+        public double DeliveryCost { get; set; }
+        public List<Discount> Discounts { get; set; } = new List<Discount>();
+        public string PaymentMethod { get; set; }
+
+        public object Clone()
+        {
+            var clonedOrder = new Order
+            {
+                DeliveryCost = DeliveryCost,
+                PaymentMethod = PaymentMethod
+            };
+
+            foreach (var product in Products)
+                clonedOrder.Products.Add((Product)product.Clone());
+
+            foreach (var discount in Discounts)
+                clonedOrder.Discounts.Add((Discount)discount.Clone());
+
+            return clonedOrder;
+        }
+
+        public double CalculateTotal()
+        {
+            double total = DeliveryCost;
+
+            foreach (var product in Products)
+                total += product.Price * product.Quantity;
+
+            foreach (var discount in Discounts)
+                total -= discount.Amount;
+
+            return total;
+        }
+    }
+
+    class Program
+    {
+        static void Main()
+        {
+            var config = ConfigurationManager.GetInstance();
+            config.LoadFromDatabase();
+            config.Set("language", "ru");
+            config.SaveToFile("config.txt");
+
+            Parallel.For(0, 5, i =>
+            {
+                var cfg = ConfigurationManager.GetInstance();
+                Console.WriteLine($"Thread {i}: {cfg.Get("theme")}");
+            });
+
+            var director = new ReportDirector();
+
+            IReportBuilder textBuilder = new TextReportBuilder();
+            director.ConstructReport(textBuilder);
+            Console.WriteLine(textBuilder.GetReport());
+
+            IReportBuilder htmlBuilder = new HtmlReportBuilder();
+            director.ConstructReport(htmlBuilder);
+            Console.WriteLine(htmlBuilder.GetReport());
+
+            var templateOrder = new Order
+            {
+                DeliveryCost = 10,
+                PaymentMethod = "Card"
+            };
+
+            templateOrder.Products.Add(new Product { Name = "Laptop", Price = 1000, Quantity = 1 });
+            templateOrder.Discounts.Add(new Discount { Description = "New Year", Amount = 100 });
+
+            var clonedOrder = (Order)templateOrder.Clone();
+            clonedOrder.Products[0].Quantity = 2;
+
+            Console.WriteLine(templateOrder.CalculateTotal());
+            Console.WriteLine(clonedOrder.CalculateTotal());
+        }
+    }
+}
